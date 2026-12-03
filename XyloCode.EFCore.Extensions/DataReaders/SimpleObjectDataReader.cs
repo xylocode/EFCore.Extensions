@@ -47,7 +47,7 @@ namespace XyloCode.EFCore.Extensions.DataReaders
 
         public bool GetBoolean(int i) => throw new NotImplementedException();
 
-        public byte GetByte(int i)=>throw new NotImplementedException();
+        public byte GetByte(int i) => throw new NotImplementedException();
 
         public long GetBytes(int i, long fieldOffset, byte[]? buffer, int bufferoffset, int length)
         {

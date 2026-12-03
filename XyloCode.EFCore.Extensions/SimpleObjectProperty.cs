@@ -20,5 +20,10 @@
         public bool UseWhenNotMatchedByTarget { get; set; }
         public bool UseWhenNotMatchedBySource { get; set; }
 
+        public override string ToString()
+        {
+            return SqlName ?? "*" + Name;
+        }
+
     }
 }
