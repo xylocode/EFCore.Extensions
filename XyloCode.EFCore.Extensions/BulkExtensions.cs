@@ -25,11 +25,9 @@ namespace XyloCode.EFCore.Extensions
             var master = new EFCoreCopyMaster<TDbContext, TEntity>(dbContext, mergeOptions);
             await master.CreateTempTableAsync(cancellationToken);
             await master.WriteToServerAsync(entities, cancellationToken);
+            await master.MakeAllRecordsUpdatableAsync(cancellationToken);
             var count = await master.MergeAsync(cancellationToken);
-
-            if (master.MergeOptions.DropTempTableAfterMerge)
-                await master.DropTempTableAsync(cancellationToken);
-
+            await master.DropTempTableAsync(cancellationToken);
             return count;
         }
 
@@ -52,6 +50,7 @@ namespace XyloCode.EFCore.Extensions
              var master = new EFCoreCopyMaster<TDbContext, TEntity>(dbContext, mergeOptions);
             await master.CreateTempTableAsync(cancellationToken);
             await master.WriteToServerAsync(entities, cancellationToken);
+            await master.MakeAllRecordsUpdatableAsync(cancellationToken);
             var count = await master.MergeAsync(cancellationToken);
 
             if (master.MergeOptions.DropTempTableAfterMerge)

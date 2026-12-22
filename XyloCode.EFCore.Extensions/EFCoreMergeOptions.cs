@@ -13,6 +13,7 @@ namespace XyloCode.EFCore.Extensions
         public SqlRowsCopiedEventHandler? SqlRowsCopied { get; set; }
         public bool UseTempTableEngine { get; set; } = true;
         public bool DropTempTableAfterMerge { get; set; } = true;
+        public bool AllowMakeAllRecordsUpdatable { get; set; } = false;
         public HashSet<string> UpdateByProperties { get; set; } = [];
         public HashSet<string> IgnoredPropertyNames { get; set; } = ["RowSeqNo", "OptimisticLockField"];
         public HashSet<string> AdditionalWhenMatchedUpdateConditions { get; set; } = [];

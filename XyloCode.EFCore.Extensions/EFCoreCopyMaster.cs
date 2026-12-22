@@ -204,6 +204,16 @@ namespace XyloCode.EFCore.Extensions
         }
 
   
+        public Task<int> MakeAllRecordsUpdatableAsync(CancellationToken cancellationToken = default)
+        {
+            if (!MergeOptions.AllowMakeAllRecordsUpdatable || !_columns.Any(x => x.IsRowStamp))
+                return Task.FromResult(-1);
+
+            return ExecuteNonQueryAsync(
+                $"UPDATE [{_targetSchemaName}].[{_targetTableName}]" +
+                $"SET [RowState] = 0x80;"
+                , cancellationToken);
+        }
 
         private Task<int> ExecuteNonQueryAsync(string sql, CancellationToken cancellationToken = default)
         {
@@ -233,7 +243,7 @@ namespace XyloCode.EFCore.Extensions
             var sqlCmd = _sqlConnection.CreateCommand();
             sqlCmd.Transaction = (SqlTransaction)dbTransaction;
             sqlCmd.CommandText = q.ToString();
-            Console.WriteLine("SQL-команда слияния данных: {0}", sqlCmd.CommandText);
+            //_logger.LogTrace("SQL-команда слияния данных: {0}", sqlCmd.CommandText);
             sqlCmd.CommandTimeout = MergeOptions.CommandTimeout;
             int cnt = await sqlCmd.ExecuteNonQueryAsync(cancellationToken);
             await dbTransaction.CommitAsync(cancellationToken);
