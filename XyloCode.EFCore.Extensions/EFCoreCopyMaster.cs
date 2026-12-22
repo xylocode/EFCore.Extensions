@@ -1,6 +1,8 @@
 ﻿using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.Extensions.Logging;
 using System.Data;
 using System.Text;
 using XyloCode.EFCore.Extensions.DataReaders;
@@ -12,8 +14,8 @@ namespace XyloCode.EFCore.Extensions
         where TDbContext : DbContext
         where TEntity : class, new()
     {
-        public EFCoreCopyMaster(TDbContext dbContext, EFCoreCopyConfig copyConfig):
-            base(dbContext, typeof(TEntity), copyConfig)
+        public EFCoreCopyMaster(TDbContext dbContext, EFCoreMergeOptions mergeOptions):
+            base(dbContext, typeof(TEntity), mergeOptions)
         { }
 
         public Task WriteToServerAsync(
@@ -37,7 +39,8 @@ namespace XyloCode.EFCore.Extensions
     internal class EFCoreCopyMaster<TDbContext>
         where TDbContext : DbContext
     {
-        private readonly EFCoreCopyConfig _config;
+        private readonly ILogger<TDbContext> _logger;
+        internal EFCoreMergeOptions MergeOptions { get; init; }
         private readonly SqlConnection _sqlConnection;
 
         private readonly IEntityType _entityType;
@@ -56,9 +59,13 @@ namespace XyloCode.EFCore.Extensions
 
 
 
-        public EFCoreCopyMaster(TDbContext dbContext, Type entityType, EFCoreCopyConfig copyConfig)
+        public EFCoreCopyMaster(TDbContext dbContext, Type entityType, EFCoreMergeOptions mergeOptions)
         {
-            _config = copyConfig ?? new();
+            _logger = dbContext
+                .GetService<ILoggerFactory>()
+                .CreateLogger<TDbContext>();
+
+            MergeOptions = mergeOptions ?? new();
             
             string? cs = dbContext.Database.GetConnectionString();
             _sqlConnection = new SqlConnection(cs);
@@ -72,7 +79,7 @@ namespace XyloCode.EFCore.Extensions
 
             string sysName = $"{DateTimeOffset.Now.ToUnixTimeMilliseconds()}";
             _tempTableName =
-                _config.UseTempTableEngine ?
+                MergeOptions.UseTempTableEngine ?
                 $"#{_targetTableName}_TEMP{sysName}" :
                 $"[{_targetSchemaName}].[{_targetTableName}_TEMP{sysName}]";
 
@@ -102,28 +109,28 @@ namespace XyloCode.EFCore.Extensions
                 }
 
 
-                if (_config.IgnoredPropertyNames.Contains(col.Name))
+                if (MergeOptions.IgnoredPropertyNames.Contains(col.Name))
                 {
                     col.IsIgnored = true;
                 }
 
-                if(col.Name == _config.RowStampPropertyName && col.SqlType == "int")
+                if(col.Name == MergeOptions.RowStampPropertyName && col.SqlType == "int")
                 {
                     col.IsIgnored = true;
                     col.IsRowStamp = true;
-                    _useRowStamp = _config.UseRowStamp;
+                    _useRowStamp = MergeOptions.UseRowStamp;
                     _rowStampColumnName = col.SqlName;
                 }
 
-                if (col.Name == _config.RowStatePropertyName && col.SqlType == "int")
+                if (col.Name == MergeOptions.RowStatePropertyName && col.SqlType == "int")
                 {
                     col.IsIgnored = true;
                     col.IsRowState = true;
-                    _useRowState = _config.UseRowState;
+                    _useRowState = MergeOptions.UseRowState;
                     _rowStateColumnName = col.SqlName;
                 }
 
-                if (col.Name == _config.DeferredDeletionPropertyName && col.SqlType == "int")
+                if (col.Name == MergeOptions.DeferredDeletionPropertyName && col.SqlType == "int")
                 {
                     col.IsIgnored = true;
                     _useDeferredDeletion = true;
@@ -145,21 +152,21 @@ namespace XyloCode.EFCore.Extensions
         public async Task WriteToServerAsync(IDataReader dataReader, CancellationToken cancellationToken = default)
         {
             var sqlTransaction = _sqlConnection.BeginTransaction(System.Data.IsolationLevel.ReadCommitted);
-            var sqlBulkCopy = new SqlBulkCopy(_sqlConnection, _config.SqlBulkCopyOptions, sqlTransaction)
+            var sqlBulkCopy = new SqlBulkCopy(_sqlConnection, MergeOptions.SqlBulkCopyOptions, sqlTransaction)
             {
-                BatchSize = _config.BatchSize,
-                BulkCopyTimeout = _config.BulkCopyTimeout,
-                EnableStreaming = _config.EnableStreaming,
-                NotifyAfter = _config.NotifyAfter,
+                BatchSize = MergeOptions.BatchSize,
+                BulkCopyTimeout = MergeOptions.BulkCopyTimeout,
+                EnableStreaming = MergeOptions.EnableStreaming,
+                NotifyAfter = MergeOptions.NotifyAfter,
                 DestinationTableName = _tempTableName,
             };
 
-            if (_config.SqlRowsCopied is not null)
-                sqlBulkCopy.SqlRowsCopied += _config.SqlRowsCopied;
+            if (MergeOptions.SqlRowsCopied is not null)
+                sqlBulkCopy.SqlRowsCopied += MergeOptions.SqlRowsCopied;
 
             foreach (var col in _columns)
             {
-                if (col.IsIgnored) continue;
+                if (col.IsIgnored && !col.IsRowStamp) continue;
                 sqlBulkCopy.ColumnMappings.Add(col.SqlName, col.SqlName);
             }
 
@@ -221,12 +228,13 @@ namespace XyloCode.EFCore.Extensions
             q.AppendLine(GetMergeOptions());
             q.Append(';');
 
-
+            
             var dbTransaction = await _sqlConnection.BeginTransactionAsync(cancellationToken);
             var sqlCmd = _sqlConnection.CreateCommand();
             sqlCmd.Transaction = (SqlTransaction)dbTransaction;
             sqlCmd.CommandText = q.ToString();
-            sqlCmd.CommandTimeout = _config.CommandTimeout;
+            Console.WriteLine("SQL-команда слияния данных: {0}", sqlCmd.CommandText);
+            sqlCmd.CommandTimeout = MergeOptions.CommandTimeout;
             int cnt = await sqlCmd.ExecuteNonQueryAsync(cancellationToken);
             await dbTransaction.CommitAsync(cancellationToken);
 
@@ -235,7 +243,7 @@ namespace XyloCode.EFCore.Extensions
             string GetSearchCondition()
             {
                 var q = new StringBuilder();
-                if (_config.UpdateByProperties.Count == 0)
+                if (MergeOptions.UpdateByProperties.Count == 0)
                 {
                     int i = 0;
                     foreach (var item in _columns)
@@ -252,7 +260,7 @@ namespace XyloCode.EFCore.Extensions
                     int i = 0;
                     foreach (var item in _columns)
                     {
-                        if (_config.UpdateByProperties.Contains(item.Name))
+                        if (MergeOptions.UpdateByProperties.Contains(item.Name))
                         {
                             if (i++ > 0) q.Append(" AND ");
                             q.AppendLine($"T.[{item.SqlName}] = S.[{item.SqlName}]");
@@ -265,7 +273,7 @@ namespace XyloCode.EFCore.Extensions
             string GetWhenNotMatchedBySourceClause()
             {
                 var q = new StringBuilder();
-                switch (_config.DeletionMode)
+                switch (MergeOptions.DeletionMode)
                 {
                     case DeletionMode.None:
                         break;
@@ -287,7 +295,7 @@ namespace XyloCode.EFCore.Extensions
                         if (_useRowStamp)
                         {
                             if (i++ > 0) q.Append(", ");
-                            q.AppendLine($"[{_rowStampColumnName}] = {_config.ZeroRowStampSql}");
+                            q.AppendLine($"[{_rowStampColumnName}] = {MergeOptions.ZeroRowStampSql}");
                         }
 
                         if (_useRowState)
@@ -350,7 +358,7 @@ namespace XyloCode.EFCore.Extensions
                 }
 
                 if (_useRowStamp)
-                    q.AppendLine($", COALESCE(S.[{_rowStampColumnName}], {_config.ZeroRowStampSql})");
+                    q.AppendLine($", COALESCE(S.[{_rowStampColumnName}], {MergeOptions.ZeroRowStampSql})");
 
                 if(_useRowState)
                     q.AppendLine($", {(int)RowState.INSERTED}");
@@ -367,9 +375,9 @@ namespace XyloCode.EFCore.Extensions
 
                 var q = new StringBuilder();
                 q.AppendLine("WHEN MATCHED");
-                if (_config.AdditionalWhenMatchedUpdateConditions is not null)
+                if (MergeOptions.AdditionalWhenMatchedUpdateConditions is not null)
                 {
-                    foreach (var item in _config.AdditionalWhenMatchedUpdateConditions)
+                    foreach (var item in MergeOptions.AdditionalWhenMatchedUpdateConditions)
                         q.AppendLine("AND " + item);
                 }
 
@@ -388,7 +396,7 @@ namespace XyloCode.EFCore.Extensions
             {
                 var q = new StringBuilder();
                 int i = 0;
-                if (_config.UpdateByProperties.Count == 0)
+                if (MergeOptions.UpdateByProperties.Count == 0)
                 {
                     foreach (var item in _columns)
                     {
@@ -401,7 +409,7 @@ namespace XyloCode.EFCore.Extensions
                 {
                     foreach (var item in _columns)
                     {
-                        if (item.IsIgnored || item.IsKey || _config.UpdateByProperties.Contains(item.Name)) continue;
+                        if (item.IsIgnored || item.IsKey || MergeOptions.UpdateByProperties.Contains(item.Name)) continue;
                         if (i++ > 0) q.Append(',');
                         q.AppendLine($"T.[{item.SqlName}] = S.[{item.SqlName}]");
                     }
@@ -410,7 +418,7 @@ namespace XyloCode.EFCore.Extensions
                 if (i == 0) return string.Empty;
 
                 if (_useRowStamp)
-                    q.AppendLine($", T.[{_rowStampColumnName}] = COALESCE(S.[{_rowStampColumnName}], {_config.ZeroRowStampSql})");
+                    q.AppendLine($", T.[{_rowStampColumnName}] = COALESCE(S.[{_rowStampColumnName}], {MergeOptions.ZeroRowStampSql})");
 
                 if (_useRowState)
                     q.AppendLine($", T.[{_rowStateColumnName}] = {(int)RowState.UPDATED}");
@@ -420,10 +428,10 @@ namespace XyloCode.EFCore.Extensions
 
             string GetMergeOptions()
             {
-                if(_config.MergeOptions is null || _config.MergeOptions.Count == 0)
+                if(MergeOptions.MergeOptions is null || MergeOptions.MergeOptions.Count == 0)
                     return string.Empty;
 
-                return "OPTION (" + string.Join(',', _config.MergeOptions) + ')';
+                return "OPTION (" + string.Join(',', MergeOptions.MergeOptions) + ')';
             }
         }
     }

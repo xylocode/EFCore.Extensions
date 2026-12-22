@@ -2,7 +2,7 @@
 
 namespace XyloCode.EFCore.Extensions
 {
-    public class EFCoreCopyConfig
+    public class EFCoreMergeOptions
     {
         public SqlBulkCopyOptions SqlBulkCopyOptions { get; set; } = SqlBulkCopyOptions.Default;
         public int CommandTimeout { get; set; } = 0;
@@ -12,6 +12,7 @@ namespace XyloCode.EFCore.Extensions
         public int NotifyAfter { get; set; } = 0;
         public SqlRowsCopiedEventHandler? SqlRowsCopied { get; set; }
         public bool UseTempTableEngine { get; set; } = true;
+        public bool DropTempTableAfterMerge { get; set; } = true;
         public HashSet<string> UpdateByProperties { get; set; } = [];
         public HashSet<string> IgnoredPropertyNames { get; set; } = ["RowSeqNo", "OptimisticLockField"];
         public HashSet<string> AdditionalWhenMatchedUpdateConditions { get; set; } = [];

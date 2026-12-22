@@ -9,7 +9,7 @@ namespace XyloCode.EFCore.Extensions
         public async static Task<int> MergeAsync<TDbContext, TEntity>(
             this TDbContext dbContext
             , IEnumerable<TEntity> entities
-            , EFCoreCopyConfig copyConfig = null!
+            , EFCoreMergeOptions mergeOptions = null!
             , CancellationToken cancellationToken = default)
             where TDbContext : DbContext
             where TEntity : class, new()
@@ -22,18 +22,21 @@ namespace XyloCode.EFCore.Extensions
                     throw new NotSupportedException();
             }
 
-            var master = new EFCoreCopyMaster<TDbContext, TEntity>(dbContext, copyConfig);
+            var master = new EFCoreCopyMaster<TDbContext, TEntity>(dbContext, mergeOptions);
             await master.CreateTempTableAsync(cancellationToken);
             await master.WriteToServerAsync(entities, cancellationToken);
             var count = await master.MergeAsync(cancellationToken);
-            await master.DropTempTableAsync(cancellationToken);
+
+            if (master.MergeOptions.DropTempTableAfterMerge)
+                await master.DropTempTableAsync(cancellationToken);
+
             return count;
         }
 
         public async static Task<int> MergeAsync<TDbContext, TEntity>(
             this TDbContext dbContext
             , IAsyncEnumerable<TEntity> entities
-            , EFCoreCopyConfig copyConfig = null!
+            , EFCoreMergeOptions mergeOptions = null!
             , CancellationToken cancellationToken = default)
             where TDbContext: DbContext
             where TEntity: class, new()
@@ -46,11 +49,14 @@ namespace XyloCode.EFCore.Extensions
                     throw new NotSupportedException();
             }
 
-             var master = new EFCoreCopyMaster<TDbContext, TEntity>(dbContext, copyConfig);
+             var master = new EFCoreCopyMaster<TDbContext, TEntity>(dbContext, mergeOptions);
             await master.CreateTempTableAsync(cancellationToken);
             await master.WriteToServerAsync(entities, cancellationToken);
             var count = await master.MergeAsync(cancellationToken);
-            await master.DropTempTableAsync(cancellationToken);
+
+            if (master.MergeOptions.DropTempTableAfterMerge)
+                await master.DropTempTableAsync(cancellationToken);
+
             return count;
         }
 

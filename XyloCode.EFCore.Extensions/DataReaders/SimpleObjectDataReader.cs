@@ -54,7 +54,7 @@ namespace XyloCode.EFCore.Extensions.DataReaders
             throw new NotImplementedException();
         }
 
-        public char GetChar(int i)=>throw new NotImplementedException();
+        public char GetChar(int i) => throw new NotImplementedException();
 
         public long GetChars(int i, long fieldoffset, char[]? buffer, int bufferoffset, int length)
         {
